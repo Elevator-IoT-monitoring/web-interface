@@ -1,0 +1,12 @@
+#Dashboard {
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-m);
+	height: 100%;
+
+	#buttons {
+		display: flex;
+		justify-content: space-evenly;
+		width: 100%;
+	}
+}
