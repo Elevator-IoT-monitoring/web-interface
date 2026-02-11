@@ -1,7 +1,7 @@
 import config from "./config"
 
 import { initializeApp } from "firebase/app"
-import { getDatabase, ref, set, get } from "firebase/database"
+import { getDatabase, ref, set, get, onValue } from "firebase/database"
 
 const instancedApp = initializeApp(config)
 const instancedDB = getDatabase(instancedApp)
@@ -24,6 +24,17 @@ class Firebase {
     log(`[GET] '${route}'`)
     return value
   }
+
+
+  subscribe<T = unknown>(route: string, callback: (value: T) => void) {
+    const r = ref(instancedDB, route)
+
+    return onValue(r, (snapshot) => {
+      callback(snapshot.val() as T)
+    })
+  }
+
+
 }
 
 export const firebase = new Firebase()
