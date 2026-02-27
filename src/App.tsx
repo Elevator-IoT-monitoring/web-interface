@@ -24,6 +24,10 @@ export interface ElevatorStatus {
   currentFloor: number;
   isMoving: boolean;
   direction?: "up" | "down";
+  door: {
+    isMoving: boolean;
+    direction: 'opening' | 'closing' | 'idle';
+  }
 }
 
 export type SensorId =
@@ -36,6 +40,7 @@ export type SensorId =
 type HistoryPoint = {
   timestamp: Date;
   value: number;
+  direction?: string;
 };
 
 const isSensorId = (t: string): t is SensorId =>
@@ -49,6 +54,10 @@ export default function App() {
   const [status, setStatus] = useState<ElevatorStatus>({
     currentFloor: 2,
     isMoving: false,
+    door: {
+      isMoving: false,
+      direction: 'idle',
+    },
   });
 
   const [trips, setTrips] = useState<Trip[]>([]);
@@ -73,6 +82,7 @@ export default function App() {
     let unsubFloor: (() => void) | null = null;
     let unsubSensors: (() => void) | null = null;
     let unsubAnomalies: (() => void) | null = null;
+    let unsubDoor: (() => void) | null = null;
 
     let seenAnomalyIds = new Set<string>();
     let anomalyTimer: number | null = null;
@@ -86,6 +96,7 @@ export default function App() {
       unsubAnomalies?.();
       unsubSensors?.();
       unsubFloor?.();
+      unsubDoor?.();
 
       if (anomalyTimer != null) window.clearTimeout(anomalyTimer);
       if (stopTimer != null) window.clearTimeout(stopTimer);
@@ -103,33 +114,62 @@ export default function App() {
       const anomaliesRoute = `sensorData/${key}/anomalies`;
 
       type GatewayAnomaly = {
-        type?: string; // "gyroscope"
+        type?: string;
         value?: number | string;
         timestamp?: number;
+        direction?: string;
         score?: number;
         ML?: { deviation?: number };
+        ml?: { deviation?: number };
+        cloud?: {
+          severity?: "info" | "warning" | "critical" | "unknown";
+          riskScore?: number | null;
+          modelVersion?: string;
+          updatedAt?: number;
+        };
       };
 
       unsubAnomalies = firebase.subscribe<Record<string, GatewayAnomaly> | null>(
         anomaliesRoute,
         (obj) => {
           if (!obj) return;
-
           for (const [id, a] of Object.entries(obj)) {
             const uniqueId = `${key}:${id}`;
+
+            const type = a.type ?? "unknown";
+
+            const cloudSeverity = a.cloud?.severity;
+            const mappedSeverity: Anomaly["severity"] =
+              cloudSeverity === "critical"
+                ? "critical"
+                : cloudSeverity === "warning"
+                  ? "warning"
+                  : "normal";
+
+            if (isSensorId(type) && cloudSeverity) {
+              setActiveAnomalies((prev) => ({ ...prev, [type]: mappedSeverity }));
+              setAnomalies((prev) =>
+                prev.map((x) => (x.id === uniqueId ? { ...x, severity: mappedSeverity } : x))
+              );
+            }
+
             if (seenAnomalyIds.has(uniqueId)) continue;
             seenAnomalyIds.add(uniqueId);
 
-            const type = a.type ?? "unknown";
             const rawVal = a.value;
-            const val =
-              typeof rawVal === "number" ? rawVal : rawVal != null ? Number(rawVal) : null;
+            const val = typeof rawVal === "number" ? rawVal : rawVal != null ? Number(rawVal) : null;
 
-            const deviation = a.ML?.deviation;
+            const deviation = a.ML?.deviation ?? a.ml?.deviation;
 
             if (isSensorId(type) && val != null && !Number.isNaN(val)) {
               setSensorHistory((prev) => {
-                const next = [{ timestamp: new Date(), value: val }, ...prev[type]];
+                const point: HistoryPoint = {
+                  timestamp: new Date(),
+                  value: val,
+                  ...(type === "acceleration" && a.direction ? { direction: a.direction } : {}),
+                };
+
+                const next = [point, ...prev[type]];
                 return { ...prev, [type]: next.slice(0, 5) };
               });
 
@@ -146,10 +186,10 @@ export default function App() {
               type,
               description: descParts.join(" | ") || "Anomaly detected",
               timestamp: new Date(),
-              severity: "warning", // TEMP default for now
+              severity: mappedSeverity,
             };
 
-            setActiveAnomalies((prev) => ({ ...prev, [type]: "warning" }));
+            setActiveAnomalies((prev) => ({ ...prev, [type]: mappedSeverity }));
             setAnomalies((prev) => [newAnomaly, ...prev].slice(0, 5));
 
             setHasAnomaly(true);
@@ -181,6 +221,28 @@ export default function App() {
         setReadings(nextReadings);
 
         setLastKnownReadings((prev) => ({ ...prev, ...nextReadings }));
+      });
+
+      const doorRoute = `sensorData/${key}/status/elevator/door`;
+
+      unsubDoor = firebase.subscribe<string | null>(doorRoute, (doorVal) => {
+        if (!doorVal) return;
+
+        const door = doorVal.toLowerCase();
+
+        setStatus((prev) => ({
+          ...prev,
+          door: {
+            ...prev.door,
+            // map RTDB "static" -> UI "idle"
+            direction:
+              door === "opening" ? "opening" :
+                door === "closing" ? "closing" :
+                  "idle",
+            // optional: isMoving for the door itself
+            isMoving: door === "opening" || door === "closing",
+          },
+        }));
       });
 
       const floorRoute = `sensorData/${key}/status/elevator/floor`;
@@ -269,6 +331,7 @@ export default function App() {
     return () => {
       unsubLatest();
       unsubFloor?.();
+      unsubDoor?.();
       unsubSensors?.();
       unsubAnomalies?.();
       if (stopTimer != null) window.clearTimeout(stopTimer);

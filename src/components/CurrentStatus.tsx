@@ -12,12 +12,12 @@ export function CurrentStatus({ status }: CurrentStatusProps) {
       <h2 className="text-slate-500 text-xs uppercase tracking-widest font-mono mb-4">
         CURRENT STATUS
       </h2>
-      
+
       <div className="space-y-4">
         {/* Floor Number */}
         <div>
           <div className="text-slate-500 text-xs mb-2 font-mono uppercase tracking-wider">Floor</div>
-          <motion.div 
+          <motion.div
             key={status.currentFloor}
             initial={{ scale: 1.2, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
@@ -60,6 +60,59 @@ export function CurrentStatus({ status }: CurrentStatusProps) {
             )}
           </motion.div>
         </div>
+
+        {/* Door Status */}
+        <div>
+          <div className="text-slate-500 text-xs mb-2 font-mono uppercase tracking-wider">
+            Door
+          </div>
+
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="flex items-center gap-2"
+          >
+            {status.door?.direction === 'opening' && (
+              <>
+                <motion.div
+                  animate={{ x: [-2, 2] }}
+                  transition={{ repeat: Infinity, duration: 0.6, repeatType: 'reverse' }}
+                  className="text-amber-400"
+                >
+                  <Minus className="w-5 h-5 rotate-90" />
+                </motion.div>
+                <span className="text-amber-400 text-sm font-mono uppercase">
+                  Opening
+                </span>
+              </>
+            )}
+
+            {status.door?.direction === 'closing' && (
+              <>
+                <motion.div
+                  animate={{ x: [2, -2] }}
+                  transition={{ repeat: Infinity, duration: 0.6, repeatType: 'reverse' }}
+                  className="text-orange-400"
+                >
+                  <Minus className="w-5 h-5 rotate-90" />
+                </motion.div>
+                <span className="text-orange-400 text-sm font-mono uppercase">
+                  Closing
+                </span>
+              </>
+            )}
+
+            {status.door?.direction === "idle" && (
+              <>
+                <Minus className="w-5 h-5 text-slate-500" />
+                <span className="text-slate-400 text-sm font-mono uppercase">
+                  Static
+                </span>
+              </>
+            )}
+          </motion.div>
+        </div>
+
       </div>
     </div>
   );

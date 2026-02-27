@@ -21,6 +21,7 @@ interface AnomalyHistoryItem {
 type HistoryPoint = {
   timestamp: Date;
   value: number;
+  direction?: string;
 };
 
 interface AnomalyStatusProps {
@@ -41,28 +42,28 @@ export function AnomalyStatus({
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   // We don't really need this but it's here as a backup logic. Can delete it if we ONLY want to rely on the gateway to send anomaly data.
-  const rules = {
+  /*const rules = {
     temperature: { warn: 28, crit: 35 },
     pressure: { warn: 102000, crit: 103000 },
     gyroscope: { warn: 10, crit: 20 },
     magnetic: { warn: 50, crit: 80 },
     acceleration: { warn: 1200, crit: 1600 },
-  } as const;
+  } as const;*/
 
   const getReadingStatus = (
-    id: keyof typeof rules
+    id: SensorId
   ): { status: "normal" | "warning" | "critical"; text: string } => {
     const forced = activeAnomalies?.[id];
     if (forced && forced !== "normal") {
       return { status: forced, text: forced === "critical" ? "CRITICAL" : "ANOMALY" };
     }
 
-    const v = readings?.[id];
-    if (v == null) return { status: "normal", text: "NO DATA" };
+    const override = anomalyOverrides?.[id];
+    const current = readings?.[id];
+    const fallback = lastKnownReadings?.[id];
+    const v = override ?? current ?? fallback;
 
-    const { warn, crit } = rules[id];
-    if (v >= crit) return { status: "critical", text: "CRITICAL" };
-    if (v >= warn) return { status: "warning", text: "WARNING" };
+    if (v == null) return { status: "normal", text: "NO DATA" };
     return { status: "normal", text: "NORMAL" };
   };
 
@@ -73,7 +74,7 @@ export function AnomalyStatus({
       case "pressure":
         return `${(v / 1000).toFixed(1)} kPa`; // DB is Pa
       case "acceleration":
-        return `${(v / 1000).toFixed(3)} g`; // milli-g
+        return `${(v * 0.00980665).toFixed(3)} m/s²`; // milli-g
       case "gyroscope":
         return `${v.toFixed(3)} deg/s`;
       case "magnetic":
@@ -124,7 +125,7 @@ export function AnomalyStatus({
       icon: <Rotate3D className="w-5 h-5" />,
     },
   ] as const).map((base) => {
-    const st = getReadingStatus(base.id as keyof typeof rules);
+    const st = getReadingStatus(base.id as SensorId);
 
     return {
       ...base,
@@ -132,8 +133,11 @@ export function AnomalyStatus({
       statusText: st.text,
       history: (sensorHistory[base.id as SensorId] ?? []).map((p) => ({
         timestamp: p.timestamp,
-        value: formatValueWithUnit(base.id, p.value),
-        status: st.status, 
+        value:
+          base.id === "acceleration" && p.direction
+            ? `${formatValueWithUnit(base.id, p.value)} (${p.direction.toUpperCase()})`
+            : formatValueWithUnit(base.id, p.value),
+        status: st.status,
       })),
     };
   });
