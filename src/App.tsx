@@ -77,6 +77,9 @@ export default function App() {
 
   const [activeAnomalies, setActiveAnomalies] = useState<Record<string, Anomaly["severity"]>>({});
   const [anomalyOverrides, setAnomalyOverrides] = useState<Record<string, number>>({});
+  const prevFloorRef = { current: null as number | null };
+  const tripStartRef = { current: null as number | null };
+  const stopTimerRef = { current: null as number | null };
 
   useEffect(() => {
     let unsubFloor: (() => void) | null = null;
@@ -107,8 +110,11 @@ export default function App() {
       setActiveAnomalies({});
       setAnomalyOverrides({});
 
-      prevFloor = null;
+      /* prevFloor = null;
       tripStartFloor = null;
+      stopTimer = null; */
+
+      prevFloor = prevFloor ?? status.currentFloor;
       stopTimer = null;
 
       const anomaliesRoute = `sensorData/${key}/anomalies`;
@@ -239,7 +245,6 @@ export default function App() {
               door === "opening" ? "opening" :
                 door === "closing" ? "closing" :
                   "idle",
-            // optional: isMoving for the door itself
             isMoving: door === "opening" || door === "closing",
           },
         }));
@@ -249,26 +254,22 @@ export default function App() {
 
       unsubFloor = firebase.subscribe<number | string | null>(floorRoute, (floorVal) => {
         if (floorVal == null) return;
-
         const f = typeof floorVal === "number" ? floorVal : Number(floorVal);
         if (Number.isNaN(f)) return;
 
-        const fromFloor = prevFloor;
+        const fromFloor = prevFloorRef.current;
 
         const direction =
-          fromFloor == null
-            ? undefined
-            : f > fromFloor
-              ? "up"
-              : f < fromFloor
-                ? "down"
-                : undefined;
+          fromFloor == null ? undefined :
+            f > fromFloor ? "up" :
+              f < fromFloor ? "down" :
+                undefined;
 
-        if (direction && tripStartFloor == null && fromFloor != null) {
-          tripStartFloor = fromFloor;
+        if (direction && tripStartRef.current == null && fromFloor != null) {
+          tripStartRef.current = fromFloor;
         }
 
-        prevFloor = f;
+        prevFloorRef.current = f;
 
         setStatus((prev) => ({
           ...prev,
@@ -277,26 +278,20 @@ export default function App() {
           direction: direction ?? prev.direction,
         }));
 
-        if (stopTimer != null) window.clearTimeout(stopTimer);
-        stopTimer = window.setTimeout(() => {
-          setStatus((prev) => ({
-            ...prev,
-            isMoving: false,
-            direction: undefined,
-          }));
+        if (stopTimerRef.current != null) window.clearTimeout(stopTimerRef.current);
+        stopTimerRef.current = window.setTimeout(() => {
+          setStatus((prev) => ({ ...prev, isMoving: false, direction: undefined }));
 
-          if (tripStartFloor != null && tripStartFloor !== f) {
+          if (tripStartRef.current != null && tripStartRef.current !== f) {
             const newTrip: Trip = {
               id: Date.now().toString(),
-              fromFloor: tripStartFloor,
+              fromFloor: tripStartRef.current,
               toFloor: f,
               timestamp: new Date(),
             };
-
             setTrips((prevTrips) => [newTrip, ...prevTrips].slice(0, 5));
           }
-
-          tripStartFloor = null;
+          tripStartRef.current = null;
         }, 1500);
       });
     };
